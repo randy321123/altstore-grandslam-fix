@@ -1,4 +1,4 @@
-name: Verify AltStore 1.6.3 patch compatibility
+name: Verify AltStore 1.6.3 GrandSlam fix
 
 on:
   workflow_dispatch:
@@ -8,40 +8,57 @@ permissions:
 
 jobs:
   verify:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
-      - name: Check out this patch repository
+      - name: Check out this repository
         uses: actions/checkout@v4
 
-      - name: Check out AltStore 1.6.3 and its pinned submodules
+      - name: Check out AltStore v1.6.3 and submodules
         shell: bash
         run: |
           set -euo pipefail
           git clone --depth 1 --branch v1.6.3 https://github.com/altstoreio/AltStore.git AltStore
-          cd AltStore
-          git submodule update --init --recursive
+          git -C AltStore submodule update --init --recursive
 
-      - name: Inspect the exact AltSign revision and test the patch
+      - name: Apply GrandSlam fix by exact source replacement
         shell: bash
         run: |
           set -euo pipefail
-          PATCH="$GITHUB_WORKSPACE/patches/0001-altSign-separate-connection-for-each-grandslam-request.patch"
           ALT_SIGN="$GITHUB_WORKSPACE/AltStore/Dependencies/AltSign"
-
-          test -f "$PATCH" || { echo "Patch file is missing: $PATCH"; exit 1; }
-          test -d "$ALT_SIGN" || { echo "AltSign submodule is missing: $ALT_SIGN"; exit 1; }
-
+          SOURCE="$ALT_SIGN/AltSign/Sources/ALTAppleAPI+Authentication.swift"
+          test -f "$SOURCE"
           echo "AltStore tag commit: $(git -C "$GITHUB_WORKSPACE/AltStore" rev-parse HEAD)"
           echo "Pinned AltSign commit: $(git -C "$ALT_SIGN" rev-parse HEAD)"
-          echo "Authentication source files present in this pinned AltSign revision:"
-          find "$ALT_SIGN" -type f \( -name 'ALTAppleAPI+Authentication.swift' -o -name 'ALTAppleAPI+Authentication.m' -o -name 'ALTAppleAPI+Authentication.h' \) -print
 
-          TARGET="$ALT_SIGN/AltSign/Sources/ALTAppleAPI+Authentication.swift"
-          if [ ! -f "$TARGET" ]; then
-            echo "::error::The Swift file targeted by the current patch is not present at the expected path in AltStore 1.6.3's pinned AltSign. Do not run a build yet; this old dependency needs a separately ported patch."
-            exit 1
-          fi
+          python3 - "$SOURCE" <<'PY'
+          from pathlib import Path
+          import sys
 
-          echo "Checking whether the existing patch applies cleanly..."
-          git -C "$ALT_SIGN" apply --check -p1 "$PATCH"
-          echo "::notice::The existing patch applies cleanly to the pinned AltSign source. This verifies patch compatibility only; it does not verify compilation or successful Apple ID authentication."
+          path = Path(sys.argv[1])
+          source = path.read_text(encoding="utf-8")
+          old = '            let dataTask = self.session.dataTask(with: request) { (data, response, error) in'
+          new = '''            // Use a fresh URLSession for each GrandSlam request. Apple's edge may
+            // reject the third request on a reused connection with an HTTP 503 response.
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.httpMaximumConnectionsPerHost = 1
+            let session = URLSession(configuration: configuration)
+            defer { session.finishTasksAndInvalidate() }
+
+            let dataTask = session.dataTask(with: request) { (data, response, error) in'''
+
+          count = source.count(old)
+          if count != 1:
+              raise SystemExit(f"Expected exactly one target line, found {count}; source left unchanged.")
+
+          path.write_text(source.replace(old, new, 1), encoding="utf-8")
+          updated = path.read_text(encoding="utf-8")
+          if "let dataTask = session.dataTask(with: request)" not in updated:
+              raise SystemExit("Replacement verification failed.")
+          if "let dataTask = self.session.dataTask(with: request)" in updated:
+              raise SystemExit("Old request line remains; replacement incomplete.")
+          print("SOURCE_REPLACEMENT=PASS")
+          print(f"Updated file: {path}")
+          PY
+
+          git -C "$ALT_SIGN" diff --check
+          git -C "$ALT_SIGN" --no-pager diff -- AltSign/Sources/ALTAppleAPI+Authentication.swift
