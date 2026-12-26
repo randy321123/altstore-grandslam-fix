@@ -1,0 +1,78 @@
+name: Build patched AltStore for legacy iOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Check out this patch bundle
+        uses: actions/checkout@v4
+
+      - name: Check out AltStore source tag v1.6.3 and its submodules
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v1.6.3 https://github.com/altstoreio/AltStore.git AltStore
+          cd AltStore
+          git submodule update --init --recursive
+
+      - name: Verify and apply the GrandSlam connection fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          PATCH="$GITHUB_WORKSPACE/patches/0001-altSign-separate-connection-for-each-grandslam-request.patch"
+          ALT_SIGN="$GITHUB_WORKSPACE/AltStore/Dependencies/AltSign"
+          test -f "$PATCH"
+          test -d "$ALT_SIGN"
+          git -C "$ALT_SIGN" apply -p1 --check "$PATCH"
+          git -C "$ALT_SIGN" apply -p1 "$PATCH"
+          git -C "$ALT_SIGN" diff --check
+
+      - name: Install CocoaPods dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo gem install cocoapods -v 1.15.2 --no-document
+          cd AltStore
+          pod install --repo-update
+
+      - name: Build unsigned iOS app
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd AltStore
+          xcodebuild \
+            -workspace AltStore.xcworkspace \
+            -scheme AltStore \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$GITHUB_WORKSPACE/DerivedData" \
+            ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$GITHUB_WORKSPACE/DerivedData/Build/Products/Release-iphoneos/AltStore.app"
+          test -d "$APP" || { echo "AltStore.app was not produced at $APP"; find "$GITHUB_WORKSPACE/DerivedData/Build/Products" -maxdepth 4 -print; exit 1; }
+          mkdir -p "$GITHUB_WORKSPACE/package/Payload"
+          ditto "$APP" "$GITHUB_WORKSPACE/package/Payload/AltStore.app"
+          cd "$GITHUB_WORKSPACE/package"
+          ditto -c -k --sequesterRsrc --keepParent Payload \
+            "$GITHUB_WORKSPACE/AltStore-1.6.3-GrandSlamFix-unsigned.ipa"
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: AltStore-1.6.3-GrandSlamFix-unsigned
+          path: AltStore-1.6.3-GrandSlamFix-unsigned.ipa
+          if-no-files-found: error
