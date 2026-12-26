@@ -2,9 +2,10 @@ diff --git a/AltSign/Sources/ALTAppleAPI+Authentication.swift b/AltSign/Sources/
 index 2d3e50c2..4f998a15 100644
 --- a/AltSign/Sources/ALTAppleAPI+Authentication.swift
 +++ b/AltSign/Sources/ALTAppleAPI+Authentication.swift
-@@ -446,6 +446,15 @@ private extension ALTAppleAPI
+@@ -446,7 +446,16 @@ private extension ALTAppleAPI
              request.httpBody = bodyData
              httpHeaders.forEach { request.addValue($0.value, forHTTPHeaderField: $0.key) }
+ 
 -            let dataTask = self.session.dataTask(with: request) { (data, response, error) in
 +            // Apple's edge serves at most two requests per connection and answers every request
 +            // after that with a 503 HTML error page. Authenticating takes three requests (init,
