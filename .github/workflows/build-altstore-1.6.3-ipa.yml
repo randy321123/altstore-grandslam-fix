@@ -83,6 +83,8 @@ jobs:
         run: |
           set -euo pipefail
           cd AltStore
+          echo "=== Searching for NSFileManager+Zip.h ==="
+          find "$GITHUB_WORKSPACE/AltStore" -type f -name "NSFileManager+Zip.h" -print
           xcodebuild \
             -workspace AltStore.xcworkspace \
             -scheme AltStore \
