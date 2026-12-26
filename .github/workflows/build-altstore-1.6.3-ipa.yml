@@ -93,7 +93,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath "$GITHUB_WORKSPACE/DerivedData" \
             ARCHS=arm64 \
-            HEADER_SEARCH_PATHS="\$(inherited) \"$GITHUB_WORKSPACE/AltStore/Dependencies/AltSign/AltSign/Model\" \"$GITHUB_WORKSPACE/AltStore/Dependencies/AltSign/AltSign/Model/Apple API\"" \
+            HEADER_SEARCH_PATHS="\$(inherited) \"$GITHUB_WORKSPACE/AltStore/Dependencies/AltSign/AltSign/Model\" \"$GITHUB_WORKSPACE/AltStore/Dependencies/AltSign/AltSign/Model/Apple API\" \"$GITHUB_WORKSPACE/AltStore/Dependencies/AltSign/AltSign/Categories\"" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
