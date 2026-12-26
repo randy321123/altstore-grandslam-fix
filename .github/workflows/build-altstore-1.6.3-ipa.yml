@@ -69,7 +69,29 @@ jobs:
           )))
           PY
           git -C AltStore/Dependencies/AltSign diff --check
+          
+      - name: Fix App Group migration on first launch
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
 
+          path = Path("AltStore/AltStoreCore/Model/DatabaseManager.swift")
+          source = path.read_text(encoding="utf-8")
+
+          old = "_ = try FileManager.default.replaceItemAt(appsDirectoryURL, withItemAt: previousAppsDirectoryURL)"
+          new = "if previousAppsDirectoryURL.standardizedFileURL != appsDirectoryURL.standardizedFileURL { _ = try FileManager.default.replaceItemAt(appsDirectoryURL, withItemAt: previousAppsDirectoryURL) }"
+
+          count = source.count(old)
+          if count != 1:
+              raise SystemExit(f"Expected one migration call, found {count}")
+
+          path.write_text(source.replace(old, new, 1), encoding="utf-8")
+          print("APP_GROUP_MIGRATION_FIX=PASS")
+          PY
+          git -C AltStore diff --check
+          
       - name: Install CocoaPods dependencies
         shell: bash
         run: |
